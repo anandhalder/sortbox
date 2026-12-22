@@ -1,0 +1,27 @@
+name: Message in the wrong tab
+description: A text was sorted into the wrong tab, or an OTP, bill or booking wasn't recognised.
+labels: [classifier]
+body:
+  - type: markdown
+    attributes:
+      value: "Replace every personal detail (names, numbers, amounts, codes) with made-up values of the same shape."
+  - type: input
+    id: sender
+    attributes:
+      label: Sender ID
+      placeholder: AD-HDFCBK
+    validations:
+      required: true
+  - type: textarea
+    id: text
+    attributes:
+      label: Message text (with personal details replaced)
+    validations:
+      required: true
+  - type: dropdown
+    id: expected
+    attributes:
+      label: Where should it go?
+      options: [Personal, Transactions, Promotions, OTP, "Should show a bill, trip or booking card"]
+    validations:
+      required: true

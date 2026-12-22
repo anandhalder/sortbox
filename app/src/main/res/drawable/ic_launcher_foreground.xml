@@ -1,0 +1,22 @@
+<!-- A chat bubble with a tick: a sorted, spam-free inbox. Kept inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.62"
+        android:scaleY="0.62"
+        android:translateX="23"
+        android:translateY="20.5">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M22,28h56a8,8 0,0 1,8 8v26a8,8 0,0 1,-8 8H44l-14,11v-11h-8a8,8 0,0 1,-8 -8V36a8,8 0,0 1,8 -8z" />
+        <path
+            android:strokeColor="#FF059669"
+            android:strokeWidth="7"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M36,50l9,9 19,-19" />
+    </group>
+</vector>
