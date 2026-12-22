@@ -2,11 +2,9 @@ package app.sortbox.sms.backup
 
 import app.sortbox.sms.ui.tr
 
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +44,7 @@ fun BackupScreen(backupManager: BackupManager, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    var password by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
 
     fun run(action: suspend () -> String) {
         busy = true
@@ -67,7 +65,7 @@ fun BackupScreen(backupManager: BackupManager, onBack: () -> Unit) {
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
-            val pw = password
+            val pw = passwordState.text.toString()
             run {
                 val count = backupManager.export(uri, pw.toCharArray().takeIf { it.isNotEmpty() })
                 if (pw.isEmpty()) "Backed up $count messages." else "Backed up $count messages, encrypted with your password."
@@ -76,7 +74,7 @@ fun BackupScreen(backupManager: BackupManager, onBack: () -> Unit) {
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) run {
-            val r = backupManager.import(uri, password.toCharArray().takeIf { it.isNotEmpty() })
+            val r = backupManager.import(uri, passwordState.text.toString().toCharArray().takeIf { it.isNotEmpty() })
             "Restored ${r.messagesAdded} messages (${r.messagesSkipped} were already here) and ${r.settingsRestored} settings."
         }
     }
@@ -103,14 +101,10 @@ fun BackupScreen(backupManager: BackupManager, onBack: () -> Unit) {
                     "Restoring twice won't create duplicates.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
+            OutlinedSecureTextField(
+                state = passwordState,
                 label = { Text(tr("Password (optional)")) },
                 supportingText = { Text("Encrypts the backup. You'll need it to restore; it can't be recovered.") },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("backup_password"),
             )
             Button(

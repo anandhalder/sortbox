@@ -16,6 +16,10 @@ data class Backup(
     val rules: List<BackupRule> = emptyList(),
     val blockedSenders: List<BackupBlockedSender> = emptyList(),
     val blockedKeywords: List<String> = emptyList(),
+    /** The user's payee rules and per-transaction categories for the Money screen. */
+    val moneyRules: List<PayeeRule> = emptyList(),
+    val moneyTransactions: Map<String, SpendCategory> = emptyMap(),
+    val moneyNotTransfers: List<String> = emptyList(),
 ) {
     companion object {
         const val CURRENT_VERSION = 1

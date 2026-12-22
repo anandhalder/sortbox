@@ -49,7 +49,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
@@ -99,15 +98,15 @@ internal fun Category.icon(): Int = when (this) {
 @Composable
 private fun SectionTabs(selectedIndex: Int, onSelect: (Int) -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
-    androidx.compose.material3.TabRow(
+    androidx.compose.material3.PrimaryTabRow(
         selectedTabIndex = selectedIndex,
         containerColor = Color.Transparent,
         contentColor = primary,
         divider = {},
-        indicator = { positions ->
+        indicator = {
             // A short bar under the active label rather than one the full tab width.
             Box(
-                Modifier.tabIndicatorOffset(positions[selectedIndex])
+                Modifier.tabIndicatorOffset(selectedIndex)
                     .fillMaxSize()
                     .wrapContentSize(Alignment.BottomCenter)
                     .size(width = 40.dp, height = 3.dp)
@@ -203,6 +202,7 @@ fun InboxScreen(
     onSpam: () -> Unit,
     onBlockList: () -> Unit,
     onBackup: () -> Unit,
+    onParcels: () -> Unit,
     remindersContent: @Composable (PaddingValues) -> Unit,
     financeContent: @Composable (PaddingValues) -> Unit,
     onSettings: () -> Unit,
@@ -351,6 +351,10 @@ fun InboxScreen(
                             DropdownMenuItem(
                                 text = { Text(tr("Upcoming bills and trips")) },
                                 onClick = { overflowOpen = false; section = 1 },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(tr("Parcels")) },
+                                onClick = { overflowOpen = false; onParcels() },
                             )
                             DropdownMenuItem(
                                 text = { Text(tr("Backup and restore")) },

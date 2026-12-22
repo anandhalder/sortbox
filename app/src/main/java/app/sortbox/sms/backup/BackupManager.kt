@@ -26,7 +26,11 @@ data class ImportResult(val messagesAdded: Int, val messagesSkipped: Int, val se
  * Writes all SMS plus Sortbox's own settings to a JSON file the user picks, and reads one back.
  * Importing is safe to repeat: messages already on the phone are skipped.
  */
-class BackupManager(private val context: Context, private val db: SortboxDatabase) {
+class BackupManager(
+    private val context: Context,
+    private val db: SortboxDatabase,
+    private val moneyRules: app.sortbox.sms.money.MoneyRulesStore,
+) {
 
     /** Writes the backup; with a [password] the file is encrypted (see [BackupCrypto]). */
     suspend fun export(destination: Uri, password: CharArray? = null): Int = withContext(Dispatchers.IO) {
@@ -37,6 +41,9 @@ class BackupManager(private val context: Context, private val db: SortboxDatabas
             rules = db.senderRuleDao().getAll().map { BackupRule(it.senderKey, it.category) },
             blockedSenders = db.blockDao().senders().map { BackupBlockedSender(it.senderKey, it.label) },
             blockedKeywords = db.blockDao().keywords().map { it.keyword },
+            moneyRules = moneyRules.overrides.value.rules,
+            moneyTransactions = moneyRules.overrides.value.transactions,
+            moneyNotTransfers = moneyRules.overrides.value.notTransfers.toList(),
         )
         val json = BackupCodec.encode(backup).toByteArray()
         val bytes = if (password != null && password.isNotEmpty()) BackupCrypto.encrypt(json, password) else json
@@ -87,11 +94,21 @@ class BackupManager(private val context: Context, private val db: SortboxDatabas
         backup.rules.forEach { db.senderRuleDao().upsert(SenderRuleEntity(it.senderKey, it.category)) }
         backup.blockedSenders.forEach { db.blockDao().block(BlockedSenderEntity(it.senderKey, it.label)) }
         backup.blockedKeywords.forEach { db.blockDao().addKeyword(BlockedKeywordEntity(it)) }
+        // Merge, so rules made on this phone since the backup are kept; the backup wins on a clash.
+        moneyRules.update { current ->
+            backup.moneyRules.fold(current) { acc, rule -> acc.withRule(rule.match, rule.category) }.let {
+                it.copy(
+                    transactions = it.transactions + backup.moneyTransactions,
+                    notTransfers = it.notTransfers + backup.moneyNotTransfers,
+                )
+            }
+        }
 
         ImportResult(
             messagesAdded = added,
             messagesSkipped = backup.messages.size - added,
-            settingsRestored = backup.rules.size + backup.blockedSenders.size + backup.blockedKeywords.size,
+            settingsRestored = backup.rules.size + backup.blockedSenders.size + backup.blockedKeywords.size +
+                backup.moneyRules.size + backup.moneyTransactions.size + backup.moneyNotTransfers.size,
         )
     }
 

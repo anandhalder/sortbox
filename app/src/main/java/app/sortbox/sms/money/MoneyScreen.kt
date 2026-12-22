@@ -41,6 +41,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.sortbox.core.Money
+import app.sortbox.core.MoneyOverrides
+import app.sortbox.core.OwnTransfers
+import app.sortbox.core.TransferCandidate
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import app.sortbox.core.Transaction
 import app.sortbox.core.SpendCategory
 import app.sortbox.core.Spending
@@ -68,8 +73,19 @@ import java.time.ZoneId
 import java.util.Date
 
 data class AccountBalance(val bank: String, val account: String?, val balance: Double, val asOf: Long)
-data class MoneyEntry(val message: MessageRow, val transaction: Transaction) {
-    val category: SpendCategory by lazy { Spending.categorize(transaction, message.body) }
+data class MoneyEntry(
+    val message: MessageRow,
+    val transaction: Transaction,
+    /** Identifies this transaction for the user's rules, see [Spending.key]. */
+    val key: String,
+    val category: SpendCategory,
+    /** The text on the other side of a guessed own transfer, when one was found. */
+    val transferPartner: String? = null,
+    /** The user chose this category for this one transaction. */
+    val setByUser: Boolean = false,
+) {
+    /** Money moved between the user's own accounts: not spending, not income. */
+    val isOwnTransfer: Boolean get() = category == SpendCategory.OWN_TRANSFER
 }
 data class MoneySummary(
     val accounts: List<AccountBalance>,
@@ -78,6 +94,8 @@ data class MoneySummary(
     val recent: List<MoneyEntry>,
     /** This month's spending by category, biggest first. */
     val categories: List<Pair<SpendCategory, Double>> = emptyList(),
+    /** Moved between the user's own accounts this month; counted in neither total above. */
+    val ownTransfersThisMonth: Double = 0.0,
     /** Spending in each of the last six months, oldest first. */
     val months: List<Pair<YearMonth, Double>> = emptyList(),
     val all: List<MoneyEntry> = emptyList(),
@@ -92,18 +110,40 @@ object MoneySummaries {
                 TransactionCsv.Row(
                     java.time.Instant.ofEpochMilli(it.message.date).atZone(zone).toLocalDate().toString(),
                     it.transaction,
-                    if (it.transaction.direction == Transaction.Direction.DEBIT) it.category else SpendCategory.OTHER,
+                    it.category,
                 )
             },
         )
         context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(csv.toByteArray()) }
     }
 
-    fun build(rows: List<MessageRow>, zone: ZoneId = ZoneId.systemDefault()): MoneySummary {
-        val entries = rows.mapNotNull { row -> Money.parse(row.address, row.body)?.let { MoneyEntry(row, it) } }
+    fun build(
+        rows: List<MessageRow>,
+        zone: ZoneId = ZoneId.systemDefault(),
+        overrides: MoneyOverrides = MoneyOverrides.NONE,
+    ): MoneySummary {
+        val parsed = rows.mapNotNull { row ->
+            Money.parse(row.address, row.body)?.let { tx -> Triple(row, tx, Spending.key(row.address, row.date, tx.amount)) }
+        }
+        val partners = OwnTransfers.pairs(
+            parsed.map { (row, tx, key) -> TransferCandidate(key, tx.direction, tx.amount, tx.bank, tx.account, row.date) },
+        )
+        val entries = parsed
+            .map { (row, tx, key) ->
+                MoneyEntry(
+                    message = row,
+                    transaction = tx,
+                    key = key,
+                    category = Spending.resolve(tx, row.body, key, overrides, partners.keys),
+                    transferPartner = partners[key],
+                    setByUser = key in overrides.transactions,
+                )
+            }
             .sortedByDescending { it.message.date }
         val monthStart = LocalDate.now(zone).withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val thisMonth = entries.filter { it.message.date >= monthStart }
+        // Own transfers are neither spending nor income, so the totals and charts leave them out.
+        val counted = entries.filterNot { it.isOwnTransfer }
+        val thisMonth = counted.filter { it.message.date >= monthStart }
         val accounts = entries.filter { it.transaction.balance != null }
             .distinctBy { it.transaction.bank to it.transaction.account }
             .map { AccountBalance(it.transaction.bank, it.transaction.account, it.transaction.balance!!, it.message.date) }
@@ -115,9 +155,13 @@ object MoneySummaries {
             categories = thisMonth.filter { it.transaction.direction == Transaction.Direction.DEBIT }
                 .groupBy { it.category }.mapValues { (_, l) -> l.sumOf { it.transaction.amount } }
                 .entries.sortedByDescending { it.value }.map { it.key to it.value },
+            // Count the outgoing side only, so one transfer is not counted twice.
+            ownTransfersThisMonth = entries.filter {
+                it.isOwnTransfer && it.message.date >= monthStart && it.transaction.direction == Transaction.Direction.DEBIT
+            }.sumOf { it.transaction.amount },
             months = (5 downTo 0).map { back ->
                 val month = YearMonth.now(zone).minusMonths(back.toLong())
-                month to entries.filter {
+                month to counted.filter {
                     it.transaction.direction == Transaction.Direction.DEBIT &&
                         YearMonth.from(java.time.Instant.ofEpochMilli(it.message.date).atZone(zone)) == month
                 }.sumOf { it.transaction.amount }
@@ -131,6 +175,7 @@ object MoneySummaries {
 @Composable
 fun MoneyScreen(
     reader: SmsProviderReader,
+    rules: MoneyRulesStore,
     onOpen: (Long, String) -> Unit,
     onBack: () -> Unit,
     maskBalances: Boolean = false,
@@ -146,24 +191,33 @@ fun MoneyScreen(
                 },
             )
         },
-    ) { padding -> MoneyContent(reader, onOpen, maskBalances, padding) }
+    ) { padding -> MoneyContent(reader, rules, onOpen, maskBalances, padding) }
 }
 
 /** Spending, balances and transactions, for the inbox's Finance section and the Money screen. */
 @Composable
 fun MoneyContent(
     reader: SmsProviderReader,
+    rules: MoneyRulesStore,
     onOpen: (Long, String) -> Unit,
     maskBalances: Boolean,
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
 ) {
     // Balances stay hidden until tapped, so a glance over your shoulder doesn't show them.
     var revealed by remember { mutableStateOf(!maskBalances) }
-    val summary by produceState<MoneySummary?>(null) {
+    // Read the texts once; re-sorting after a rule change only redoes the sums, not the reading.
+    val rows by produceState<List<MessageRow>?>(null) {
         value = withContext(Dispatchers.IO) {
-            MoneySummaries.build(reader.loadIncomingSince(System.currentTimeMillis() - 186L * 24 * 60 * 60 * 1000, limit = 5_000))
+            reader.loadIncomingSince(System.currentTimeMillis() - 186L * 24 * 60 * 60 * 1000, limit = 5_000)
         }
     }
+    val overrides by rules.overrides.collectAsState()
+    val summary by produceState<MoneySummary?>(null, rows, overrides) {
+        val loaded = rows ?: return@produceState
+        value = withContext(Dispatchers.Default) { MoneySummaries.build(loaded, overrides = overrides) }
+    }
+    var editing by remember { mutableStateOf<MoneyEntry?>(null) }
+    var showRules by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf<SpendCategory?>(null) }
@@ -176,6 +230,20 @@ fun MoneyContent(
     }
     run {
         val s = summary ?: return
+        // A filter on a category that no longer has any spending would show an empty list.
+        LaunchedEffect(s) { if (filter != null && s.categories.none { it.first == filter }) filter = null }
+        // Keep the open dialog's transaction fresh after the user changes it.
+        val current = editing?.let { open -> s.all.firstOrNull { it.key == open.key } }
+        current?.let {
+            CategoryDialog(
+                entry = it,
+                overrides = overrides,
+                rules = rules,
+                onOpenText = { editing = null; onOpen(it.message.threadId, it.message.address) },
+                onDismiss = { editing = null },
+            )
+        }
+        if (showRules) RulesDialog(overrides, rules) { showRules = false }
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("money"),
             contentPadding = contentPadding,
@@ -183,6 +251,9 @@ fun MoneyContent(
         ) {
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { showRules = true }, modifier = Modifier.testTag("category_rules")) {
+                        Text(tr("Category rules"))
+                    }
                     TextButton(
                         onClick = { exportCsv.launch("sortbox-transactions-${LocalDate.now()}.csv") },
                         enabled = s.all.isNotEmpty(),
@@ -194,6 +265,15 @@ fun MoneyContent(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Total("Spent this month", s.spentThisMonth, Modifier.weight(1f))
                     Total("Received this month", s.receivedThisMonth, Modifier.weight(1f))
+                }
+            }
+            if (s.ownTransfersThisMonth > 0) {
+                item {
+                    Text(
+                        "${formatRupees(s.ownTransfersThisMonth)} moved between your own accounts this month. It is not counted as spent or received.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp).testTag("own_transfers_note"),
+                    )
                 }
             }
             if (s.categories.isNotEmpty()) {
@@ -242,7 +322,7 @@ fun MoneyContent(
             items(shown, key = { it.message.id }) { e ->
                 val debit = e.transaction.direction == Transaction.Direction.DEBIT
                 ListItem(
-                    modifier = Modifier.clickable { onOpen(e.message.threadId, e.message.address) },
+                    modifier = Modifier.clickable(onClickLabel = "Change category") { editing = e }.testTag("transaction_row"),
                     headlineContent = {
                         Text(
                             e.transaction.counterparty ?: e.transaction.bank,
@@ -252,7 +332,7 @@ fun MoneyContent(
                     },
                     supportingContent = {
                         Text(
-                            (if (e.transaction.direction == Transaction.Direction.DEBIT) e.category.label + " · " else "") +
+                            (if (debit || e.isOwnTransfer) tr(e.category.label) + " · " else "") +
                             e.transaction.bank + (e.transaction.account?.let { " ••$it" } ?: "") + " · " +
                                 DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.message.date)),
                         )
@@ -260,7 +340,11 @@ fun MoneyContent(
                     trailingContent = {
                         Text(
                             (if (debit) "−" else "+") + formatRupees(e.transaction.amount),
-                            color = if (debit) MaterialTheme.colorScheme.error else Color(0xFF059669),
+                            color = when {
+                                e.isOwnTransfer -> MaterialTheme.colorScheme.onSurfaceVariant
+                                debit -> MaterialTheme.colorScheme.error
+                                else -> Color(0xFF059669)
+                            },
                             style = MaterialTheme.typography.titleSmall,
                         )
                     },

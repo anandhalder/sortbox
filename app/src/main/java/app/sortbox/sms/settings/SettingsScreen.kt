@@ -26,7 +26,10 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -46,7 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.sortbox.sms.R
 import app.sortbox.sms.ui.chrome.AppAlertDialog
@@ -281,22 +283,19 @@ private fun StoragePage(settings: Settings) {
     val backupEncrypted by settings.backupEncrypted.collectAsState()
     var passwordDialog by remember { mutableStateOf(false) }
     if (passwordDialog) {
-        var pw by remember { mutableStateOf("") }
+        val pwState = rememberTextFieldState()
         AppAlertDialog(
             onDismissRequest = { passwordDialog = false },
             title = { Text(tr("Backup password")) },
             text = {
-                OutlinedTextField(
-                    value = pw,
-                    onValueChange = { pw = it },
+                OutlinedSecureTextField(
+                    state = pwState,
                     label = { Text(tr("Password")) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
                     supportingText = { Text(tr("You'll need it to restore. It can't be recovered.")) },
                 )
             },
             confirmButton = {
-                TextButton(enabled = pw.length >= 4, onClick = { settings.setAutoBackupPassword(pw); passwordDialog = false }) { Text(tr("Save")) }
+                TextButton(enabled = pwState.text.length >= 4, onClick = { settings.setAutoBackupPassword(pwState.text.toString()); passwordDialog = false }) { Text(tr("Save")) }
             },
             dismissButton = { TextButton(onClick = { passwordDialog = false }) { Text(tr("Cancel")) } },
         )
@@ -381,7 +380,10 @@ private fun LabeledSlider(
             Text(label, modifier = Modifier.weight(1f))
             Text(valueText, style = MaterialTheme.typography.bodySmall)
         }
-        Slider(value = value, onValueChange = onChange, valueRange = range, modifier = Modifier.testTag(tag))
+        // Controlled slider: the persisted setting is the source of truth, so push it into the state.
+        val sliderState = remember(range) { SliderState(value = value, trackRange = range) }
+        sliderState.value = value
+        Slider(state = sliderState, onValueChange = onChange, modifier = Modifier.testTag(tag))
     }
 }
 

@@ -43,6 +43,9 @@ sealed interface Upcoming {
     }
 }
 
+/** A parcel and its newest text, so the screen can open the conversation. */
+data class ParcelItem(val parcel: app.sortbox.core.Parcel, val message: MessageRow)
+
 /**
  * Finds upcoming bills and trips in the last few months of texts. Message bodies stay in the
  * system provider; we only remember which cards were marked paid or already reminded.
@@ -61,7 +64,8 @@ class InsightsRepository(
         val bills = LinkedHashMap<String, Upcoming.BillDue>()
         val trips = LinkedHashMap<String, Upcoming.TripAhead>()
         val events = LinkedHashMap<String, Upcoming.EventAhead>()
-        val deliveries = LinkedHashMap<String, Upcoming.Delivery>()
+        val shipmentEvents = ArrayList<app.sortbox.core.ShipmentEvent>()
+        val shipmentRows = HashMap<Long, MessageRow>()
         val renewals = LinkedHashMap<String, Upcoming.RenewalDue>()
         val payments = ArrayList<Pair<LocalDate, app.sortbox.core.Transaction>>()
         val paymentRows = HashMap<String, MessageRow>()
@@ -93,23 +97,18 @@ class InsightsRepository(
                 tx.counterparty?.let { paymentRows.putIfAbsent(it.trim().lowercase(), row) }
             }
             app.sortbox.core.Deliveries.find(row.address, row.body, received)?.let { shipment ->
-                // The newest text about a parcel decides its status; delivered ones fade after two days.
-                val key = "parcel:${shipment.key.lowercase()}"
-                if (key in deliveries || key in dismissed) return@let
-                val done = shipment.status == app.sortbox.core.ShipmentStatus.DELIVERED ||
-                    shipment.status == app.sortbox.core.ShipmentStatus.CANCELLED
-                if (done && received.isBefore(today.minusDays(2))) {
-                    deliveries[key] = Upcoming.Delivery(key, row, shipment) // remembered so older texts don't revive it
-                    return@let
-                }
-                if (!done && received.isBefore(today.minusDays(DELIVERY_DAYS))) return@let
-                deliveries[key] = Upcoming.Delivery(key, row, shipment)
+                shipmentEvents += app.sortbox.core.ShipmentEvent(shipment, row.date, row.id)
+                shipmentRows[row.id] = row
             }
         }
-        val liveDeliveries = deliveries.values.filter { d ->
-            val s = d.shipment.status
-            val done = s == app.sortbox.core.ShipmentStatus.DELIVERED || s == app.sortbox.core.ShipmentStatus.CANCELLED
-            !done || !Instant.ofEpochMilli(d.message.date).atZone(zone()).toLocalDate().isBefore(today.minusDays(2))
+        // Every text about one parcel (shop and courier alike) becomes one card, decided by the
+        // newest text. Finished parcels fade after two days; stalled ones after DELIVERY_DAYS.
+        val liveDeliveries = app.sortbox.core.Parcels.group(shipmentEvents).mapNotNull { parcel ->
+            val key = "parcel:${parcel.key}"
+            val row = shipmentRows[parcel.latestSource] ?: return@mapNotNull null
+            val updated = Instant.ofEpochMilli(parcel.updatedAt).atZone(zone()).toLocalDate()
+            val stale = updated.isBefore(today.minusDays(if (parcel.isActive) DELIVERY_DAYS else 2L))
+            if (key in dismissed || stale) null else Upcoming.Delivery(key, row, parcel.asShipment())
         }
         // Monthly payments with no mandate text: expect the next one a month after the last.
         app.sortbox.core.Subscriptions.detectRecurring(payments).forEach { r ->
@@ -120,6 +119,24 @@ class InsightsRepository(
             if (key !in dismissed) renewals[key] = Upcoming.RenewalDue(key, row, app.sortbox.core.Renewal(r.payee, r.amount, r.next, fromMandate = false))
         }
         (bills.values + trips.values + events.values + liveDeliveries + renewals.values).sortedBy { it.sortTime }
+    }
+
+    /** Every parcel found in the last few months of texts, with its timeline: active ones first,
+     *  then finished ones, newest first. Nothing is stored; the texts are the source. */
+    suspend fun parcels(now: LocalDateTime = LocalDateTime.now(zone())): List<ParcelItem> = withContext(Dispatchers.IO) {
+        val since = now.minusDays(LOOKBACK_DAYS).atZone(zone()).toInstant().toEpochMilli()
+        val events = ArrayList<app.sortbox.core.ShipmentEvent>()
+        val rows = HashMap<Long, MessageRow>()
+        for (row in reader.loadIncomingSince(since)) {
+            val received = Instant.ofEpochMilli(row.date).atZone(zone()).toLocalDate()
+            app.sortbox.core.Deliveries.find(row.address, row.body, received)?.let { shipment ->
+                events += app.sortbox.core.ShipmentEvent(shipment, row.date, row.id)
+                rows[row.id] = row
+            }
+        }
+        app.sortbox.core.Parcels.group(events).mapNotNull { parcel ->
+            rows[parcel.latestSource]?.let { ParcelItem(parcel, it) }
+        }
     }
 
     suspend fun dismiss(key: String) {

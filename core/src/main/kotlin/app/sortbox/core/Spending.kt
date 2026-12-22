@@ -13,6 +13,9 @@ enum class SpendCategory(val label: String) {
     EMI("EMI & loans"),
     CASH("Cash withdrawal"),
     TRANSFERS("Transfers to people"),
+
+    /** Money moved between the user's own accounts; not spending and not income. */
+    OWN_TRANSFER("Own transfer"),
     OTHER("Other"),
 }
 
@@ -45,6 +48,30 @@ object Spending {
             (vpa.containsMatchIn(payee) || personName.matches(payee.trim()))
         ) return SpendCategory.TRANSFERS
         return SpendCategory.OTHER
+    }
+
+    /** Identifies one bank text across restores, so a category set for it can be remembered. */
+    fun key(address: String, dateMillis: Long, amount: Double): String =
+        "$address|$dateMillis|${Math.round(amount * 100)}"
+
+    /**
+     * The category to show for a transaction. In order: a category set for this one transaction,
+     * the longest payee rule that matches, a detected own transfer, then the built-in guess.
+     * Money coming in is never spending, so only "own transfer" can apply to a credit.
+     */
+    fun resolve(
+        transaction: Transaction,
+        body: String,
+        key: String,
+        overrides: MoneyOverrides,
+        ownTransfers: Set<String>,
+    ): SpendCategory {
+        overrides.transactions[key]?.let { return it }
+        val debit = transaction.direction == Transaction.Direction.DEBIT
+        val rule = overrides.ruleFor(transaction.counterparty)
+        if (rule != null && (debit || rule.category == SpendCategory.OWN_TRANSFER)) return rule.category
+        if (key in ownTransfers && key !in overrides.notTransfers) return SpendCategory.OWN_TRANSFER
+        return if (debit) categorize(transaction, body) else SpendCategory.OTHER
     }
 
     /** Debits grouped by category, biggest first. */

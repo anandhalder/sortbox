@@ -243,37 +243,19 @@ private val TIME = DateTimeFormatter.ofPattern("h:mm a")
 /** A parcel's progress: Ordered, Shipped, Out for delivery, Delivered. */
 @Composable
 private fun DeliveryCard(shipment: app.sortbox.core.Shipment, onDismiss: () -> Unit) {
-    val steps = listOf(
-        app.sortbox.core.ShipmentStatus.ORDERED to "Ordered",
-        app.sortbox.core.ShipmentStatus.SHIPPED to "Shipped",
-        app.sortbox.core.ShipmentStatus.OUT_FOR_DELIVERY to "Out for delivery",
-        app.sortbox.core.ShipmentStatus.DELIVERED to "Delivered",
-    )
-    val cancelled = shipment.status == app.sortbox.core.ShipmentStatus.CANCELLED
     Text("${shipment.merchant} order", style = MaterialTheme.typography.labelLarge)
     Text(
-        if (cancelled) "Cancelled" else steps.first { it.first == shipment.status }.second,
+        tr(shipment.status.label),
         style = MaterialTheme.typography.headlineSmall,
         modifier = Modifier.testTag("delivery_status"),
     )
-    if (!cancelled) {
-        val reached = steps.indexOfFirst { it.first == shipment.status }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        ) {
-            steps.forEachIndexed { i, _ ->
-                androidx.compose.foundation.layout.Box(
-                    Modifier.weight(1f).height(6.dp).background(
-                        if (i <= reached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
-                    ),
-                )
-            }
-        }
+    ParcelProgress(shipment.status)
+    shipment.deliveryCode?.let { code ->
+        val label = if (shipment.status == app.sortbox.core.ShipmentStatus.READY_FOR_PICKUP) "Pickup code" else "Delivery code"
+        Text("${tr(label)}: $code", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("delivery_code"))
     }
     val details = listOfNotNull(
-        shipment.expected?.takeIf { shipment.status != app.sortbox.core.ShipmentStatus.DELIVERED }?.let { "Arriving ${it.format(DAY)}" },
+        shipment.expected?.takeIf { !shipment.status.isFinished }?.let { "Arriving ${it.format(DAY)}" },
         shipment.orderId?.let { "Order $it" } ?: shipment.trackingId?.let { "AWB $it" },
     ).joinToString(" · ")
     Row(verticalAlignment = Alignment.CenterVertically) {

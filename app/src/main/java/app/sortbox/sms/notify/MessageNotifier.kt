@@ -148,16 +148,11 @@ class MessageNotifier(
      */
     fun notifyDelivery(threadId: Long, address: String, shipment: app.sortbox.core.Shipment) {
         if (!canPost()) return
-        val steps = listOf(
-            app.sortbox.core.ShipmentStatus.ORDERED to "Ordered",
-            app.sortbox.core.ShipmentStatus.SHIPPED to "Shipped",
-            app.sortbox.core.ShipmentStatus.OUT_FOR_DELIVERY to "Out for delivery",
-            app.sortbox.core.ShipmentStatus.DELIVERED to "Delivered",
-        )
-        val step = steps.indexOfFirst { it.first == shipment.status }
-        val status = if (step >= 0) steps[step].second else "Cancelled"
+        val step = shipment.status.progressStep
+        val status = shipment.status.label
         val detail = listOfNotNull(
-            shipment.expected?.takeIf { shipment.status != app.sortbox.core.ShipmentStatus.DELIVERED }
+            shipment.deliveryCode?.let { "Code $it" },
+            shipment.expected?.takeIf { !shipment.status.isFinished }
                 ?.let { "Arriving " + it.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")) },
             shipment.orderId?.let { "Order $it" },
         ).joinToString(" · ")
@@ -168,8 +163,8 @@ class MessageNotifier(
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(openThreadIntent(threadId, address))
             .setOnlyAlertOnce(shipment.status != app.sortbox.core.ShipmentStatus.OUT_FOR_DELIVERY)
-            .setAutoCancel(shipment.status == app.sortbox.core.ShipmentStatus.DELIVERED)
-        if (step >= 0) builder.setProgress(steps.lastIndex, step, false)
+            .setAutoCancel(shipment.status.isFinished)
+        if (step != null) builder.setProgress(3, step, false)
         try {
             manager.notify(DELIVERY_TAG, shipment.key.lowercase().hashCode(), builder.build())
         } catch (_: SecurityException) {

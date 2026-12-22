@@ -112,4 +112,12 @@
     <string name="channel_reminders">Bill and trip reminders</string>
     <string name="channel_deliveries">Deliveries</string>
     <string name="lang_system">Phone\'s language</string>
+    <string name="parcels">Parcels</string>
+    <string name="parcels_on_the_way">On the way</string>
+    <string name="parcels_finished">Finished</string>
+    <string name="copy">Copy</string>
+    <string name="copy_awb">Copy AWB</string>
+    <string name="open_text">Open text</string>
+    <string name="delivery_code">Delivery code</string>
+    <string name="pickup_code">Pickup code</string>
 </resources>

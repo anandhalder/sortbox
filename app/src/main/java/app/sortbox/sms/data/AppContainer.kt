@@ -26,7 +26,9 @@ class AppContainer(private val context: Context) {
 
     val settings by lazy { app.sortbox.sms.settings.Settings(context) }
 
-    val backupManager by lazy { app.sortbox.sms.backup.BackupManager(context, database) }
+    val moneyRules by lazy { app.sortbox.sms.money.MoneyRulesStore(context) }
+
+    val backupManager by lazy { app.sortbox.sms.backup.BackupManager(context, database, moneyRules) }
 
     fun messageRepository(): MessageRepository = repository
 

@@ -113,4 +113,12 @@
     <string name="channel_reminders">बिल और यात्रा रिमाइंडर</string>
     <string name="channel_deliveries">डिलीवरी</string>
     <string name="lang_system">फ़ोन की भाषा</string>
+    <string name="parcels">पार्सल</string>
+    <string name="parcels_on_the_way">रास्ते में</string>
+    <string name="parcels_finished">पूरे हुए</string>
+    <string name="copy">कॉपी करें</string>
+    <string name="copy_awb">AWB कॉपी करें</string>
+    <string name="open_text">संदेश खोलें</string>
+    <string name="delivery_code">डिलीवरी कोड</string>
+    <string name="pickup_code">पिकअप कोड</string>
 </resources>

@@ -64,6 +64,7 @@ sealed interface Screen {
     data object BlockList : Screen
     data object Backup : Screen
     data object Upcoming : Screen
+    data object Parcels : Screen
     data object Settings : Screen
     data object Starred : Screen
     data object Money : Screen
@@ -241,6 +242,7 @@ class MainActivity : ComponentActivity() {
                 onSpam = { navigate(Screen.Spam) },
                 onBlockList = { navigate(Screen.BlockList) },
                 onBackup = { navigate(Screen.Backup) },
+                onParcels = { navigate(Screen.Parcels) },
                 remindersContent = { padding ->
                     app.sortbox.sms.insights.UpcomingList(
                         insights = container.insights,
@@ -251,6 +253,7 @@ class MainActivity : ComponentActivity() {
                 financeContent = { padding ->
                     app.sortbox.sms.money.MoneyContent(
                         reader = container.reader,
+                        rules = container.moneyRules,
                         maskBalances = container.settings.maskBalances.collectAsState().value,
                         onOpen = { threadId, address -> navigate(Screen.Conversation(threadId, address)) },
                         contentPadding = padding,
@@ -310,6 +313,7 @@ class MainActivity : ComponentActivity() {
             )
             Screen.Money -> app.sortbox.sms.money.MoneyScreen(
                 reader = container.reader,
+                rules = container.moneyRules,
                 maskBalances = container.settings.maskBalances.value,
                 onOpen = { threadId, address -> navigate(Screen.Conversation(threadId, address)) },
                 onBack = ::back,
@@ -321,6 +325,11 @@ class MainActivity : ComponentActivity() {
             )
             Screen.Settings -> app.sortbox.sms.settings.SettingsScreen(settings = container.settings, onBack = ::back)
             Screen.Upcoming -> app.sortbox.sms.insights.UpcomingScreen(
+                insights = container.insights,
+                onOpen = { threadId, address -> navigate(Screen.Conversation(threadId, address)) },
+                onBack = ::back,
+            )
+            Screen.Parcels -> app.sortbox.sms.insights.ParcelsScreen(
                 insights = container.insights,
                 onOpen = { threadId, address -> navigate(Screen.Conversation(threadId, address)) },
                 onBack = ::back,
@@ -358,6 +367,7 @@ class MainActivity : ComponentActivity() {
             Screen.BlockList -> out.putString(KEY_SCREEN, "block_list")
             Screen.Backup -> out.putString(KEY_SCREEN, "backup")
             Screen.Upcoming -> out.putString(KEY_SCREEN, "upcoming")
+            Screen.Parcels -> out.putString(KEY_SCREEN, "parcels")
             Screen.Settings -> out.putString(KEY_SCREEN, "settings")
             Screen.Starred -> out.putString(KEY_SCREEN, "starred")
             Screen.Money -> out.putString(KEY_SCREEN, "money")
@@ -397,6 +407,7 @@ class MainActivity : ComponentActivity() {
         "block_list" -> Screen.BlockList
         "backup" -> Screen.Backup
         "upcoming" -> Screen.Upcoming
+        "parcels" -> Screen.Parcels
         "settings" -> Screen.Settings
         "starred" -> Screen.Starred
         "money" -> Screen.Money
