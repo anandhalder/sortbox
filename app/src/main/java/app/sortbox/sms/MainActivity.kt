@@ -66,7 +66,6 @@ sealed interface Screen {
     data object Upcoming : Screen
     data object Parcels : Screen
     data object Settings : Screen
-    data object Starred : Screen
     data object Money : Screen
     data object Hidden : Screen
     data object Folders : Screen
@@ -260,7 +259,13 @@ class MainActivity : ComponentActivity() {
                     )
                 },
                 onSettings = { navigate(Screen.Settings) },
-                onStarred = { navigate(Screen.Starred) },
+                starredContent = { padding ->
+                    app.sortbox.sms.ui.starred.StarredList(
+                        repository = repository,
+                        onOpen = { threadId, address -> navigate(Screen.Conversation(threadId, address)) },
+                        contentPadding = padding,
+                    )
+                },
                 onHidden = { authenticate("Show hidden chats") { navigate(Screen.Hidden) } },
                 onFolders = { navigate(Screen.Folders) },
                 onCleanup = { navigate(Screen.Cleanup) },
@@ -318,11 +323,6 @@ class MainActivity : ComponentActivity() {
                 onOpen = { threadId, address -> navigate(Screen.Conversation(threadId, address)) },
                 onBack = ::back,
             )
-            Screen.Starred -> app.sortbox.sms.ui.starred.StarredScreen(
-                repository = repository,
-                onOpen = { threadId, address -> navigate(Screen.Conversation(threadId, address)) },
-                onBack = ::back,
-            )
             Screen.Settings -> app.sortbox.sms.settings.SettingsScreen(settings = container.settings, onBack = ::back)
             Screen.Upcoming -> app.sortbox.sms.insights.UpcomingScreen(
                 insights = container.insights,
@@ -369,7 +369,6 @@ class MainActivity : ComponentActivity() {
             Screen.Upcoming -> out.putString(KEY_SCREEN, "upcoming")
             Screen.Parcels -> out.putString(KEY_SCREEN, "parcels")
             Screen.Settings -> out.putString(KEY_SCREEN, "settings")
-            Screen.Starred -> out.putString(KEY_SCREEN, "starred")
             Screen.Money -> out.putString(KEY_SCREEN, "money")
             Screen.Hidden -> out.putString(KEY_SCREEN, "hidden")
             Screen.Folders -> out.putString(KEY_SCREEN, "folders")
@@ -409,7 +408,6 @@ class MainActivity : ComponentActivity() {
         "upcoming" -> Screen.Upcoming
         "parcels" -> Screen.Parcels
         "settings" -> Screen.Settings
-        "starred" -> Screen.Starred
         "money" -> Screen.Money
         "hidden" -> Screen.Hidden
         "folders" -> Screen.Folders

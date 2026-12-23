@@ -206,7 +206,7 @@ fun InboxScreen(
     remindersContent: @Composable (PaddingValues) -> Unit,
     financeContent: @Composable (PaddingValues) -> Unit,
     onSettings: () -> Unit,
-    onStarred: () -> Unit,
+    starredContent: @Composable (PaddingValues) -> Unit,
     onHidden: () -> Unit,
     onFolders: () -> Unit = {},
     onCleanup: () -> Unit = {},
@@ -219,6 +219,8 @@ fun InboxScreen(
     val state by viewModel.uiState.collectAsState()
     // 0 Messages, 1 Reminders, 2 Finance: each shows in place, under the same header.
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    // Starred is one more tab of the message list, shown in place like the categories.
+    var starredOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = section != 0) { section = 0 }
     var overflowOpen by remember { mutableStateOf(false) }
     var themesOpen by remember { mutableStateOf(false) }
@@ -241,7 +243,7 @@ fun InboxScreen(
     val currentTabKey = currentFolder?.let { "folder:$it" } ?: state.selectedCategory.name
     // A locked tab stays covered until the fingerprint or screen lock opens it.
     var unlockTick by remember { mutableStateOf(0) }
-    val tabLocked = currentTabKey in lockedTabs && !app.sortbox.sms.security.AppLock.isTabUnlocked(currentTabKey).also { unlockTick }
+    val tabLocked = !starredOpen && currentTabKey in lockedTabs && !app.sortbox.sms.security.AppLock.isTabUnlocked(currentTabKey).also { unlockTick }
     val unlockCurrent = {
         onAuthenticate("Open locked tab") {
             app.sortbox.sms.security.AppLock.unlockTab(currentTabKey)
@@ -262,21 +264,28 @@ fun InboxScreen(
                 TabChip(
                     tag = "chip_${category.name}",
                     label = (if (category.name in lockedTabs) "🔒 " else "") + tr(category.label()),
-                    isSelected = currentFolder == null && state.selectedCategory == category,
+                    isSelected = !starredOpen && currentFolder == null && state.selectedCategory == category,
                     unread = state.conversationsByCategory[category].orEmpty().any { it.unreadCount > 0 },
-                    onClick = { viewModel.selectCategory(category); selected = emptySet() },
+                    onClick = { starredOpen = false; viewModel.selectCategory(category); selected = emptySet() },
                 ),
             )
         }
-        add(TabChip(tag = "chip_STARRED", label = tr("Starred"), onClick = onStarred))
+        add(
+            TabChip(
+                tag = "chip_STARRED",
+                label = tr("Starred"),
+                isSelected = starredOpen,
+                onClick = { starredOpen = true; selected = emptySet() },
+            ),
+        )
         state.folders.forEach { folder ->
             add(
                 TabChip(
                     tag = "folder_tab",
                     label = (if ("folder:${folder.id}" in lockedTabs) "🔒 " else "") + folder.name,
-                    isSelected = currentFolder == folder.id,
+                    isSelected = !starredOpen && currentFolder == folder.id,
                     unread = state.conversationsByFolder[folder.id].orEmpty().any { it.unreadCount > 0 },
-                    onClick = { viewModel.selectFolder(folder.id); selected = emptySet() },
+                    onClick = { starredOpen = false; viewModel.selectFolder(folder.id); selected = emptySet() },
                     // Long-press a custom tab to edit its rules, lock it or delete it.
                     onLongClick = onFolders,
                 ),
@@ -346,7 +355,7 @@ fun InboxScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text(tr("Starred")) },
-                                onClick = { overflowOpen = false; onStarred() },
+                                onClick = { overflowOpen = false; section = 0; starredOpen = true; selected = emptySet() },
                             )
                             DropdownMenuItem(
                                 text = { Text(tr("Upcoming bills and trips")) },
@@ -418,6 +427,10 @@ fun InboxScreen(
             when (section) {
                 1 -> { remindersContent(padding); return@Box }
                 2 -> { financeContent(padding); return@Box }
+            }
+            if (starredOpen) {
+                starredContent(listPadding)
+                return@Box
             }
             if (tabLocked) {
                 Column(
